@@ -1,5 +1,8 @@
 let stars = [];
-const palette = ['#efd9ce', '#dec0f1', '#b79ced', '#957fef', '#7161ef'];
+const palette = [
+  '#efd9ce', '#dec0f1', '#b79ced', '#957fef', '#7161ef',
+  '#73fbd3', '#44e5e7', '#59d2fe', '#4a8fe7', '#5c7aff'
+];
 
 function setup() {
   createCanvas(windowWidth, windowHeight);
@@ -23,12 +26,10 @@ function draw() {
   }
 
   // 數量補充邏輯
-  if (stars.length < 30) {
-    // 低於 10 個加速產生 (每影格 10% 機率)，否則緩慢產生
-    let spawnRate = stars.length < 10 ? 0.1 : 0.01;
-    if (random() < spawnRate) {
-      stars.push(new Star());
-    }
+  // 移除數量上限限制，改為持續產生
+  let spawnRate = stars.length < 10 ? 0.2 : 0.02;
+  if (random() < spawnRate) {
+    stars.push(new Star());
   }
 }
 
@@ -38,15 +39,25 @@ function windowResized() {
 
 class Star {
   constructor() {
-    this.pos = createVector(random(width), random(height));
+    // 產生時避開滑鼠附近，避免剛出生就判定死亡
+    let validPos = false;
+    while (!validPos) {
+      this.pos = createVector(random(width), random(height));
+      if (dist(this.pos.x, this.pos.y, mouseX, mouseY) > 300) {
+        validPos = true;
+      }
+    }
+
     this.vel = p5.Vector.random2D().mult(random(1, 3));
-    this.size = random(60, 110);
+    this.size = random(32, 65); // 大小增加 30% 平均值
     this.color = color(random(palette));
     this.numPoints = 5;
     this.innerRadius = this.size * 0.55; // 增加內徑，讓轉角更圓潤
     this.outerRadius = this.size * 0.9;  // 調整外徑比例
     this.alpha = 255;
     this.isDead = false;
+    this.angle = random(TWO_PI); // 起始角度
+    this.rotSpeed = random(-0.02, 0.02); // 隨機旋轉速度與方向
   }
 
   update() {
@@ -54,6 +65,8 @@ class Star {
       this.alpha -= 3; // 慢慢變淡
       return; // 停止移動
     }
+
+    this.angle += this.rotSpeed; // 更新旋轉角度
 
     // 滑鼠避讓邏輯
     let mouse = createVector(mouseX, mouseY);
@@ -68,18 +81,29 @@ class Star {
 
     if (d < 200) {
       let flee = p5.Vector.sub(this.pos, mouse);
-      flee.setMag(1); // 遠離速度設定為 1
+      flee.setMag(2); // 遠離速度加倍 (由 1 改為 2)
       this.vel.add(flee);
     }
 
     this.pos.add(this.vel);
     this.vel.limit(4); // 限制最高速度，避免飛太快
 
-    // 螢幕邊界環繞處理
-    if (this.pos.x < -this.size) this.pos.x = width + this.size;
-    if (this.pos.x > width + this.size) this.pos.x = -this.size;
-    if (this.pos.y < -this.size) this.pos.y = height + this.size;
-    if (this.pos.y > height + this.size) this.pos.y = -this.size;
+    // 螢幕邊界反彈處理
+    if (this.pos.x < this.outerRadius) {
+      this.pos.x = this.outerRadius;
+      this.vel.x *= -1;
+    } else if (this.pos.x > width - this.outerRadius) {
+      this.pos.x = width - this.outerRadius;
+      this.vel.x *= -1;
+    }
+    
+    if (this.pos.y < this.outerRadius) {
+      this.pos.y = this.outerRadius;
+      this.vel.y *= -1;
+    } else if (this.pos.y > height - this.outerRadius) {
+      this.pos.y = height - this.outerRadius;
+      this.vel.y *= -1;
+    }
   }
 
   display() {
@@ -100,10 +124,13 @@ class Star {
     translate(this.pos.x, this.pos.y);
     
     // 繪製圓弧星星主體
+    push();
+    rotate(this.angle); // 僅旋轉星星主體
     let c = isTouched ? color(150, 150, 150) : this.color;
     fill(red(c), green(c), blue(c), this.alpha);
     noStroke();
     this.drawRoundedStar(0, 0, currentInner, currentOuter, this.numPoints);
+    pop();
 
     // 眼睛參數
     let eyeSpacing = this.size * 0.25;
@@ -168,7 +195,10 @@ class Star {
     ellipse(x, y, size, size); // 眼白
 
     // 眼球朝向滑鼠位置
-    let angle = atan2(mouseY - (this.pos.y + y), mouseX - (this.pos.x + x));
+    let worldEyeX = this.pos.x + x;
+    let worldEyeY = this.pos.y + y;
+    let angle = atan2(mouseY - worldEyeY, mouseX - worldEyeX);
+    
     let pupilDist = size * 0.2;
     let px = x + cos(angle) * pupilDist;
     let py = y + sin(angle) * pupilDist;
